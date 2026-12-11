@@ -1,0 +1,88 @@
+# Software Factory Runtime Container with Full Rust + WASM + Native Toolchain
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH="/usr/local/cargo/bin:${PATH}" \
+    RUSTC_WRAPPER=/usr/local/cargo/bin/sccache \
+    SCCACHE_DIR=/var/cache/sccache \
+    DATA_DIR=/data \
+    PORT=4320
+
+# 1. Core system, C/C++ toolchain, Tauri/Slint native compile dependencies, and utilities
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    wget \
+    gnupg \
+    git \
+    unzip \
+    zip \
+    ripgrep \
+    jq \
+    build-essential \
+    pkg-config \
+    libssl-dev \
+    cmake \
+    clang \
+    lld \
+    binaryen \
+    libsqlite3-dev \
+    libgtk-3-dev \
+    libwebkit2gtk-4.1-dev \
+    libayatana-appindicator3-dev \
+    librsvg2-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# 2. Node.js 22 LTS & GitHub CLI (gh)
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+       | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+       > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update && apt-get install -y --no-install-recommends nodejs gh \
+    && rm -rf /var/lib/apt/lists/*
+
+# 3. Rust toolchain (stable) + clippy + rustfmt + rust-src + wasm32 target
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+    | sh -s -- -y --default-toolchain stable --profile default --no-modify-path \
+    && rustup component add rustfmt clippy rust-src \
+    && rustup target add wasm32-unknown-unknown \
+    && chmod -R a+rX /usr/local/rustup /usr/local/cargo
+
+# 4. Rust WASM, build caching, and testing/security tools via cargo-binstall (fast prebuilt binaries)
+RUN curl -L --proto '=https' --tlsv1.2 -sSf \
+      https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh \
+    | bash \
+    && cargo binstall --no-confirm \
+      trunk \
+      wasm-bindgen-cli \
+      wasm-pack \
+      sccache \
+      cargo-nextest \
+      cargo-audit \
+    && rm -rf /usr/local/cargo/registry/cache /usr/local/cargo/registry/src
+
+# 5. Copy Software Factory core & platform server
+WORKDIR /app
+COPY package.json install.mjs AGENTS.md CLAUDE.md ./
+COPY factory/ ./factory/
+COPY .claude/ ./.claude/
+COPY .github/ ./.github/
+COPY bench/scorecard.json ./bench/scorecard.json
+
+COPY platform/server/package*.json ./platform/server/
+RUN cd platform/server && npm ci
+COPY platform/server/tsconfig.json ./platform/server/
+COPY platform/server/src ./platform/server/src/
+RUN cd platform/server && npm run build && npm prune --omit=dev
+
+RUN mkdir -p /data /var/cache/sccache
+
+EXPOSE 4320
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:4320/api/health || exit 1
+
+CMD ["node", "platform/server/dist/index.js"]

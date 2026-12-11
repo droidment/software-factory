@@ -1,0 +1,9 @@
+.git
+node_modules
+platform/*/node_modules
+platform/*/dist
+data
+.factory
+factory/jobs
+.env
+*.log

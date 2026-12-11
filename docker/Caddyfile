@@ -1,0 +1,31 @@
+(factory_app) {
+	encode gzip
+
+	handle /api/events* {
+		reverse_proxy factory-server:4320 {
+			flush_interval -1
+		}
+	}
+
+	handle /api/* {
+		reverse_proxy factory-server:4320
+	}
+
+	handle /preview/* {
+		reverse_proxy factory-server:4320
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+{$SITE_ADDRESS::80} {
+	import factory_app
+}
+
+{$FALLBACK_SITE_ADDRESS:http://localhost:80} {
+	import factory_app
+}

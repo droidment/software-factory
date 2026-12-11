@@ -3,3 +3,7 @@ factory/jobs/
 factory/inbox/done/
 factory/retro-proposals.md
 .factory/
+data/
+platform/*/node_modules/
+platform/*/dist/
+.env

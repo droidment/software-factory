@@ -1,0 +1,49 @@
+services:
+  factory-server:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.factory
+    restart: unless-stopped
+    environment:
+      PORT: "4320"
+      DATA_DIR: "/data"
+      GCP_PROJECT_ID: "${GCP_PROJECT_ID:-}"
+      VERTEX_LOCATION: "${VERTEX_LOCATION:-global}"
+      GEMINI_MODEL_FAST: "${GEMINI_MODEL_FAST:-gemini-4-hydrogen}"
+      GEMINI_MODEL_PRO: "${GEMINI_MODEL_PRO:-gemini-4-neon}"
+      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+      MAX_CONCURRENCY: "${MAX_CONCURRENCY:-2}"
+      UPLOAD_MAX_MB: "${UPLOAD_MAX_MB:-100}"
+      RUSTC_WRAPPER: "/usr/local/cargo/bin/sccache"
+      SCCACHE_DIR: "/var/cache/sccache"
+    volumes:
+      - factory-data:/data
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-git:/usr/local/cargo/git
+      - sccache-data:/var/cache/sccache
+
+  factory-web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:-:80}"
+      FALLBACK_SITE_ADDRESS: "${FALLBACK_SITE_ADDRESS:-http://localhost:80}"
+    ports:
+      - "${WEB_PORT:-8080}:80"
+      - "${WEB_TLS_PORT:-8443}:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      factory-server:
+        condition: service_healthy
+
+volumes:
+  factory-data:
+  cargo-registry:
+  cargo-git:
+  sccache-data:
+  caddy-data:
+  caddy-config:
